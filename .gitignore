@@ -2,3 +2,7 @@ src/
 midterms/data.json
 midterms/map.json
 midterms/__pycache__/
+# python bytecode: tracked .pyc made the tree dirty mid-run, which
+# aborted the runners' pull --rebase and silently skipped the push
+__pycache__/
+*.py[cod]
