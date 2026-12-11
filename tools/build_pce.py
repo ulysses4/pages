@@ -24,7 +24,7 @@ sys.path.insert(0, PCE)
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from forecast import forecast                      # noqa: E402
-from model import backtest, build, score           # noqa: E402
+from model import LABELS, backtest, build, score           # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "pce", "index.html")
 HOME = os.path.join(os.path.dirname(__file__), "..", "src", "home", "index.html")
@@ -77,7 +77,7 @@ def main():
         for r in rows)
 
     hits = "".join(
-        f"<tr><td>{m}</td><td>{sc.at[m,'RMSE_bp']:.2f}</td>"
+        f"<tr><td>{LABELS[m]}</td><td>{sc.at[m,'RMSE_bp']:.2f}</td>"
         f"<td>{sc.at[m,'MAE_bp']:.2f}</td><td>{sc.at[m,'bias_bp']:+.2f}</td>"
         f"<td>{sc.at[m,'within_5bp']:.0f}%</td></tr>"
         for m in ("rw", "agg", "block", "block_ppi"))
@@ -140,9 +140,9 @@ def main():
     <p class="note">Target month</p>
     <div class="big">{headline*100:.2f}%<span> &nbsp;{month:%B %Y}, MoM SA</span></div>
     <p class="note">{headline*1e4:.1f}bp &plusmn;{sigma:.0f}bp (1&sigma;) &middot;
-       CPI-only bridge {res['block']*1e4:.1f}bp &middot; aggregate bridge {res['agg']*1e4:.1f}bp</p>
+       components CPI-only {res['block']*1e4:.1f}bp &middot; core-CPI bridge {res['agg']*1e4:.1f}bp</p>
     <h2>Last 12 months, bp</h2>
-    <table><tr><th>Month</th><th>Actual</th><th>Block</th><th>Block+PPI</th><th>Error</th></tr>
+    <table><tr><th>Month</th><th>Actual</th><th>Components CPI</th><th>Components CPI+PPI</th><th>Error</th></tr>
       {recent}</table>
     <p class="note">Actual is the first print, not the later revised value.</p>
   </div>
@@ -154,7 +154,7 @@ def main():
 
   <div class="view" id="view-models" hidden>
     <h2>RMSE by regime, bp vs first print</h2>
-    <table><tr><th>Period</th><th>n</th><th>Random walk</th><th>Aggregate</th><th>Block</th><th>Block+PPI</th></tr>
+    <table><tr><th>Period</th><th>n</th><th>Random walk</th><th>Core-CPI bridge</th><th>Components CPI</th><th>Components CPI+PPI</th></tr>
       {tbl}</table>
     <h2>Full sample</h2>
     <table><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>Bias</th><th>Within 5bp</th></tr>
@@ -165,8 +165,19 @@ def main():
   </div>
 
   <div class="view" id="view-method" hidden>
+    <h2>The four models</h2>
+    <table><tr><th>Name</th><th>What it does</th></tr>
+      <tr><td>Random walk</td><td>repeats last month's core PCE print. The do-nothing benchmark.</td></tr>
+      <tr><td>Core-CPI bridge</td><td>one regression of core PCE MoM on core CPI MoM, 24-month rolling window. Two parameters.</td></tr>
+      <tr><td>Components, CPI</td><td>the same regression run separately on each of eight blocks of core PCE, the fits aggregated with BEA nominal weights.</td></tr>
+      <tr><td>Components, CPI + PPI</td><td>as above, but the three blocks BEA deflates with PPI also take their PPI as a second regressor.</td></tr>
+    </table>
+    <p class="note">"Block" is not a BEA term. It means a bucket of core PCE &mdash; goods, housing,
+       health care, transport, recreation, restaurants, finance, other services &mdash; which is the
+       level this model aggregates at: coarser than BEA's 390 published line items, finer than the
+       single core aggregate.</p>
     <h2>How it works</h2>
-    <p>Core PCE is split into eight blocks. Each block's MoM is regressed on its nearest CPI
+    <p>Core PCE is split into those eight blocks. Each block's MoM is regressed on its nearest CPI
        analogue over a rolling 24-month window, and the fits are aggregated with BEA nominal
        expenditure weights. The three blocks BEA deflates with PPI rather than CPI &mdash; health
        care, transport and financial services &mdash; also take their PPI as a second regressor.</p>
