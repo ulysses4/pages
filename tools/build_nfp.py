@@ -24,6 +24,7 @@ sys.path.insert(0, NFP)
 from forecast import forecast                        # noqa: E402
 from model import LABELS, backtest, build, score     # noqa: E402
 from target import MASK_END, MASK_START              # noqa: E402
+from revisions import revision_series, summary      # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "nfp", "index.html")
 HOME = os.path.join(os.path.dirname(__file__), "..", "src", "home", "index.html")
@@ -77,6 +78,19 @@ def main():
         f"<td>{bt.at[d,'ma3']-bt.at[d,'actual']:+.0f}</td></tr>"
         for d in bt.index[-12:])
 
+    rv = revision_series()
+    sm = summary(rv)
+    rev_rows = "".join(
+        f"<tr><td>{i}</td><td>{int(r['n'])}</td><td>{r['mean']:+.1f}k</td>"
+        f"<td>{r['sd']:.1f}k</td><td>{r['pct_down']:.0f}%</td></tr>"
+        for i, r in sm.iterrows())
+    rec = rv.loc["2022":, "revision"]
+    rev_recent, rev_pct = rec.mean(), 100 * (rec < 0).mean()
+    rev_last = "".join(
+        f"<tr><td>{d:%b %Y}</td><td>{r['first']:+.0f}</td>"
+        f"<td>{r['latest']:+.0f}</td><td>{r['revision']:+.0f}</td></tr>"
+        for d, r in rv.tail(12).iterrows())
+
     fc = "".join(
         f"<tr><td>{LABELS[m]}</td><td>{res[m]:+.0f}k</td>"
         f"<td>{rm[m]:.0f}k</td><td>{'&#10003;' if m == best else ''}</td></tr>"
@@ -126,6 +140,7 @@ def main():
     <button role="tab" data-view="fc" aria-selected="true">Forecast</button>
     <button role="tab" data-view="track" aria-selected="false">Track record</button>
     <button role="tab" data-view="models" aria-selected="false">Models</button>
+    <button role="tab" data-view="revisions" aria-selected="false">Revisions</button>
     <button role="tab" data-view="method" aria-selected="false">Method</button>
   </div>
 
@@ -158,6 +173,26 @@ def main():
        +0.19 with payrolls over the full sample but only +0.03 since 2022 &mdash; the full-sample
        figure is carried entirely by 2008&ndash;09. Nothing here is presented as an edge the
        backtest does not support.</p>
+  </div>
+
+  <div class="view" id="view-revisions" hidden>
+    <h2>How far the first print moves</h2>
+    <p>The BLS establishment survey response rate fell from <b>61% in April 2015 to
+       42.6% in March 2025</b> (Richmond Fed <i>Economic Brief</i> 26-08). That pushes the
+       first print onto the birth-death model and onto imputation. BLS publishes no
+       downloadable series for the response rate itself, so what is charted here is its
+       observable consequence: how far each first print was later revised.</p>
+    <table><tr><th>Era</th><th>n</th><th>Mean revision</th><th>Std dev</th><th>Revised down</th></tr>
+      {rev_rows}</table>
+    <p class="note">A regime break, not drift. Through 2015&ndash;19 the first print was
+       unbiased &mdash; mean revision of &minus;0.1k, down about as often as up. Since 2022 it has
+       been revised down by <b>{rev_recent:.0f}k on average</b>, and in <b>{rev_pct:.0f}%</b> of
+       months. The first print is what trades, so this does not bias a forecast <i>of the
+       first print</i> &mdash; but it does mean the number the market reacts to has lately been
+       systematically too high relative to what the data later says.</p>
+    <h2>Last 12 months, thousands</h2>
+    <table><tr><th>Month</th><th>First print</th><th>Latest</th><th>Revision</th></tr>
+      {rev_last}</table>
   </div>
 
   <div class="view" id="view-method" hidden>
@@ -196,6 +231,7 @@ def main():
   tabs.forEach(function(b){{ b.addEventListener('click', function(){{ show(b.dataset.view); }}); }});
   show(location.hash === '#track' ? 'track'
        : location.hash === '#models' ? 'models'
+       : location.hash === '#revisions' ? 'revisions'
        : location.hash === '#method' ? 'method' : 'fc');
 }})();
 </script>
