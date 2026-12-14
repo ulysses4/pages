@@ -25,6 +25,7 @@ from forecast import forecast                        # noqa: E402
 from model import LABELS, backtest, build, score     # noqa: E402
 from target import MASK_END, MASK_START              # noqa: E402
 from revisions import revision_series, summary      # noqa: E402
+from ablation import ablation                       # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "nfp", "index.html")
 HOME = os.path.join(os.path.dirname(__file__), "..", "src", "home", "index.html")
@@ -78,6 +79,16 @@ def main():
         f"<td>{bt.at[d,'ma3']-bt.at[d,'actual']:+.0f}</td></tr>"
         for d in bt.index[-12:])
 
+    ab = ablation()
+    ab_lo, ab_hi = ab.attrs["span"]
+    ab_rows = "".join(
+        "<tr%s><td>%s</td><td>%.1f</td><td>%s</td><td>%.1f</td><td>%+.1f</td></tr>" % (
+            ' style="background:#161616"' if i == 0 else "",
+            i_, r["RMSE_k"],
+            "&mdash;" if i == 0 else f"{r['vs_start_k']:+.1f}",
+            r["MAE_k"], r["bias_k"])
+        for i, (i_, r) in enumerate(ab.iterrows()))
+
     rv = revision_series()
     sm = summary(rv)
     rev_rows = "".join(
@@ -96,6 +107,7 @@ def main():
         f"<td>{rm[m]:.0f}k</td><td>{'&#10003;' if m == best else ''}</td></tr>"
         for m in ("ma3", "claims", "full"))
 
+    ab_n = ab.attrs["n"]
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -165,6 +177,20 @@ def main():
     <h2>RMSE by regime, thousands</h2>
     <table><tr><th>Period</th><th>n</th><th>3-month average</th><th>Trend + claims</th><th>Trend + all</th></tr>
       {regime}</table>
+    <h2>What each factor adds</h2>
+    <p class="note">All variants scored on the same {ab_n} months
+       ({ab_lo:%b %Y} to {ab_hi:%b %Y}) &mdash; the months where every predictor is
+       available. Scoring each over whatever it happens to cover is how a late-starting
+       predictor comes to look like a winner.</p>
+    <table><tr><th>Variant</th><th>RMSE</th><th>vs start</th><th>MAE</th><th>Bias</th></tr>
+      {ab_rows}</table>
+    <p class="note">A positive "vs start" means <b>worse</b> than simply averaging the last
+       three prints. Nothing tested improves on it. Two things are worth reading off this
+       table. First, merely <i>fitting a regression</i> on trend costs 5.4k before any
+       predictor is added &mdash; the fitted intercept comes from a higher-hiring window and
+       carries a +35k bias against the plain average's +8k. Second, every predictor then
+       adds somewhere between 0 and 5k more. The machinery is the problem before the
+       inputs are.</p>
     <h2>Full sample</h2>
     <table><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>Bias</th><th>Within 50k</th></tr>
       {table}</table>
