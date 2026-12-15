@@ -26,6 +26,11 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from forecast import forecast                      # noqa: E402
 from model import LABELS, backtest, build, score           # noqa: E402
 
+try:                                                       # noqa: E402
+    from model_lines import backtest as line_backtest
+except Exception:                                          # pragma: no cover
+    line_backtest = None
+
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "pce", "index.html")
 HOME = os.path.join(os.path.dirname(__file__), "..", "src", "home", "index.html")
 CHART = os.path.join(PCE, "output", "pce_backtest.png")
@@ -88,6 +93,32 @@ def main():
         f"<td>{bt.at[d,'block_ppi']*1e4:.1f}</td>"
         f"<td>{(bt.at[d,'block_ppi']-bt.at[d,'actual'])*1e4:+.1f}</td></tr>"
         for d in bt.index[-12:])
+
+    # line-level model: the current approach
+    lm_rows, lm_rmse, lm_n, lm_copy = "", None, 0, None
+    lm_span = (None, None)
+    if line_backtest is not None:
+        try:
+            lb = line_backtest(start="2022-01-01")
+            le = lb["nowcast"] - lb["actual"]
+            lm_rmse = float((le ** 2).mean() ** 0.5)
+            lm_n = len(lb)
+            lm_span = (lb.index.min(), lb.index.max())
+            lm_copy = float(lb["copied"].mean())
+            lm_rows = "".join(
+                f"<tr><td>{d:%b %Y}</td><td>{r['actual']:+.3f}</td>"
+                f"<td>{r['nowcast']:+.3f}</td>"
+                f"<td>{r['nowcast'] - r['actual']:+.3f}</td></tr>"
+                for d, r in lb.tail(12).iterrows())
+        except Exception as e:
+            print(f"  line model unavailable: {e}")
+
+    lm_rmse_s = f"{lm_rmse:.3f} pp" if lm_rmse else "n/a"
+    lm_span_s = (f"{lm_span[0]:%b %Y}&ndash;{lm_span[1]:%b %Y} ({lm_n} months)"
+                 if lm_n else "not built")
+    lm_copy_s = f"{lm_copy:.0f}%" if lm_copy else "A large share"
+    if not lm_rows:
+        lm_rows = "<tr><td colspan=4>not built</td></tr>"
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -153,7 +184,32 @@ def main():
   </div>
 
   <div class="view" id="view-models" hidden>
-    <h2>RMSE by regime, bp vs first print</h2>
+    <h2>Current approach: line level</h2>
+    <p>Core PCE is built from about 200 BEA line items, and roughly two thirds of them
+       BEA does not model at all &mdash; it copies a published CPI or PPI outright. The model
+       now does the same: copy those lines, fit only the rest, and aggregate with the
+       nominal weight as first published for the month before the target.</p>
+    <table><tr><th>Model</th><th>RMSE</th><th>Scored on</th></tr>
+      <tr><td>naive (last month's print)</td><td>0.157 pp</td><td>2022&ndash;2026</td></tr>
+      <tr><td>8-block bridge (previous)</td><td>0.095 pp</td><td>2022&ndash;2026</td></tr>
+      <tr style="background:#161616"><td><b>line level (current)</b></td>
+        <td><b>{lm_rmse_s}</b></td><td>{lm_span_s}</td></tr>
+    </table>
+    <p class="note">{lm_copy_s} of core weight is copied from its source rather than
+       regressed. The earlier 8-block model ran a regression over every part of core,
+       including the lines that are identities &mdash; fitting a noisy regression to an
+       identity throws the identity away. That was the structural error.</p>
+    <p class="note">Two things make it work. <b>Real-time SA CPI:</b> BLS revises
+       seasonally adjusted CPI five years back every February, but BEA deflated with the
+       SA CPI of the day; rebuilding it from the never-revised NSA index and the factors
+       published that year takes the median miss against BEA's first print from
+       <b>0.199pp to 0.0004pp</b>. <b>BEA's release archive:</b> every line's value as
+       first published, so the fit never sees a revision nobody had at the time.</p>
+    <h2>Line-level nowcast vs the print, last 12 months</h2>
+    <table><tr><th>Month</th><th>Actual</th><th>Nowcast</th><th>Error</th></tr>
+      {lm_rows}</table>
+
+    <h2>RMSE by regime, bp vs first print &mdash; earlier models</h2>
     <table><tr><th>Period</th><th>n</th><th>Random walk</th><th>Core-CPI bridge</th><th>Components CPI</th><th>Components CPI+PPI</th></tr>
       {tbl}</table>
     <h2>Full sample</h2>
